@@ -1,24 +1,10 @@
 import { normalizeDocument } from '../contract/encode.js'
 import { action, element, notice, rowOf } from './elements.js'
+import { saveFile } from './download.js'
 
 function archiveName(title) {
   const clean = title.normalize('NFC').replace(/[<>:"/\\|?*]/g, '-').replace(/[. ]+$/, '')
   return (clean.trim() || 'schema-fence') + '.json'
-}
-
-function saveFile(name, text) {
-  const blob = new Blob([text], { type: 'application/json;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const link = element('a')
-  link.href = url
-  link.download = name
-  document.body.append(link)
-  try {
-    link.click()
-  } finally {
-    link.remove()
-    setTimeout(() => URL.revokeObjectURL(url), 1500)
-  }
 }
 
 export class DocumentTransfer {

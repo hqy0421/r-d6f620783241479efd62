@@ -10,6 +10,7 @@ import { Workspace } from '../app/desk/workspace.js'
 import { CopyVault } from '../app/desk/vault.js'
 import { Composer } from '../app/desk/composer.js'
 import { Collection } from '../app/catalog/collection.js'
+import { PreviewSession, INSPECTION_LIMIT } from '../app/preview/session.js'
 import { exampleText, examples } from '../data/examples.js'
 
 class MemoryStorage {
@@ -139,6 +140,79 @@ test('ledger separates a zero quantity, missing weigh-in, and empty category', (
   assert.equal(desk.command('inspect', { id: 'Z2' }).ok, true)
   assert.equal(desk.command('filter', { key: 'zone', value: { equal: 'east' } }).ok, true)
   assert.equal(desk.preview.group, null)
+})
+
+test('one preview limits distinct opened accessions and hands over only successful opens', () => {
+  const desk = active('loan')
+  const session = desk.preview
+  assert.equal(INSPECTION_LIMIT, session.limit)
+  assert.deepEqual(session.handoff(), { limit: INSPECTION_LIMIT, opened: [] })
+  const snapshotQuota = () => session.snapshot().quota
+  assert.deepEqual(snapshotQuota(), { limit: INSPECTION_LIMIT, opened: 0, remaining: INSPECTION_LIMIT })
+
+  // Failed opens (outside the current page) are rejected before the quota is spent.
+  assert.equal(desk.command('inspect', { id: 'A14' }).ok, false)
+  assert.equal(session.opened.size, 0)
+
+  // Open the first page's five items from the sheet view.
+  const firstPage = session.visiblePage().items.map(item => item.id)
+  assert.deepEqual(firstPage, ['A01', 'A02', 'A03', 'A04', 'A05'])
+  for (const id of firstPage) assert.equal(desk.command('inspect', { id }).ok, true)
+  assert.equal(session.opened.size, 5)
+  assert.equal(snapshotQuota().remaining, INSPECTION_LIMIT - 5)
+
+  // Re-opening an already seen accession from another view does not spend quota.
+  assert.equal(desk.command('view', { id: 'weighing' }).ok, true)
+  assert.equal(desk.command('group', { key: 'west' }).ok, true)
+  assert.equal(desk.command('inspect', { id: 'A02' }).ok, true)
+  assert.equal(session.opened.size, 5)
+  assert.deepEqual(session.opened.get('A02'), new Set(['register', 'weighing']))
+
+  // New distinct accessions from the ledger keep counting until the limit is reached.
+  assert.equal(desk.command('inspect', { id: 'A06' }).ok, true)
+  assert.equal(desk.command('inspect', { id: 'A11' }).ok, true)
+  assert.equal(desk.command('inspect', { id: 'A14' }).ok, true)
+  assert.equal(session.opened.size, INSPECTION_LIMIT)
+  const overflow = desk.command('inspect', { id: 'A18' })
+  assert.equal(overflow.ok, false)
+  assert.equal(session.opened.has('A18'), false)
+  assert.equal(session.opened.size, INSPECTION_LIMIT)
+  assert.equal(desk.command('inspect', { id: 'A02' }).ok, true)
+
+  // Handoff lists only actually opened accessions and the views used, no field values.
+  const handoff = session.handoff()
+  assert.equal(handoff.limit, INSPECTION_LIMIT)
+  assert.deepEqual(handoff.opened.map(entry => entry.accession),
+    ['A01', 'A02', 'A03', 'A04', 'A05', 'A06', 'A11', 'A14'])
+  assert.deepEqual(handoff.opened.find(entry => entry.accession === 'A02').views,
+    ['register', 'weighing'])
+  assert.ok(handoff.opened.every(entry => Object.keys(entry).sort().join(',') === 'accession,views'))
+  assert.equal(JSON.stringify(handoff).includes('weight'), false)
+  assert.equal(desk.command('handoff').ok, true)
+  assert.deepEqual(desk.command('handoff').record, handoff)
+})
+
+test('closing and re-enabling the preview restarts the inspection quota', () => {
+  const desk = active('loan')
+  for (const id of ['A01', 'A02', 'A03']) {
+    assert.equal(desk.command('inspect', { id }).ok, true)
+  }
+  assert.equal(desk.preview.opened.size, 3)
+  desk.close()
+  assert.equal(desk.activate().ok, true)
+  assert.ok(desk.preview instanceof PreviewSession)
+  assert.equal(desk.preview.opened.size, 0)
+  assert.deepEqual(desk.preview.handoff().opened, [])
+  assert.equal(desk.command('inspect', { id: 'A01' }).ok, true)
+  assert.deepEqual(desk.preview.handoff().opened.map(entry => entry.accession), ['A01'])
+  assert.deepEqual(desk.preview.handoff().opened[0].views, ['register'])
+})
+
+test('views without the inspect capability never record an opened accession', () => {
+  const desk = active('classic')
+  assert.equal(desk.command('inspect', { id: 'A01' }).ok, false)
+  assert.equal(desk.preview.opened.size, 0)
+  assert.deepEqual(desk.preview.handoff().opened, [])
 })
 
 test('storage keeps reviewed, named documents and restoration does not enable them', () => {

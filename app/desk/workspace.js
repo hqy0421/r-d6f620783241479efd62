@@ -115,6 +115,8 @@ export class Workspace {
         return session.goTo(args.number)
       case 'inspect':
         return session.inspect(args.id)
+      case 'handoff':
+        return { ok: true, record: session.handoff() }
       case 'dismiss':
         session.selected = null
         return { ok: true }

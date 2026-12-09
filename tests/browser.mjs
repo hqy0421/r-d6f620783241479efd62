@@ -185,6 +185,58 @@ try {
   assert.deepEqual(composed, { changed: '借展实跑', stillReady: 'ready', view: 'register' })
   checked()
 
+  const quota = await cdp.run(() => {
+    document.querySelector('[data-tab=preview]').click()
+    const clickInspect = id => document.querySelector('[data-inspect="' + id + '"]').click()
+    const quotaText = () => document.querySelector('.handoff .hint').dataset.quota
+    const initial = quotaText()
+    const handoffBefore = document.querySelector('#handoff-download').disabled
+    ;['A01', 'A02', 'A03'].forEach(clickInspect)
+    const afterThree = quotaText()
+    // Re-opening A02 from the ledger view must not spend a new slot.
+    const select = document.querySelector('#view')
+    select.value = 'weighing'
+    select.dispatchEvent(new Event('change'))
+    document.querySelector('[data-group=west]').click()
+    clickInspect('A02')
+    const afterReopen = quotaText()
+    const crossViewRows = [...document.querySelectorAll('.handoff tbody tr')].map(tr => tr.innerText.trim())
+    // Items outside the current member page have no inspect button in the UI.
+    const outsidePageHasNoButton = document.querySelector('[data-inspect=A01]') === null
+    // Back to the sheet, open items until the fixed eight-item budget is full.
+    select.value = 'register'
+    select.dispatchEvent(new Event('change'))
+    document.querySelector('#next-page').click()
+    ;['A06', 'A07', 'A08', 'A10'].forEach(clickInspect)
+    document.querySelector('#next-page').click()
+    clickInspect('A11')
+    const full = quotaText()
+    // A visible ninth distinct item must be refused with a warning; the detail
+    // card keeps the last successfully opened item rather than switching.
+    clickInspect('A12')
+    const overflowNotice = document.querySelector('#preview .notice.problem')?.textContent ?? null
+    const detailAfterOverflow = document.querySelector('[aria-label="单件查看"]')?.innerText ?? null
+    const finalRows = [...document.querySelectorAll('.handoff tbody tr')].map(tr => tr.innerText.trim())
+    const handoffReady = document.querySelector('#handoff-download').disabled
+    return {
+      initial, handoffBefore, afterThree, afterReopen, crossViewRows, outsidePageHasNoButton,
+      full, overflowNotice, detailAfterOverflow, finalRows, handoffReady
+    }
+  })
+  assert.equal(quota.initial, '0/8')
+  assert.equal(quota.handoffBefore, true)
+  assert.equal(quota.afterThree, '3/8')
+  assert.equal(quota.afterReopen, '3/8')
+  assert.equal(quota.crossViewRows.some(row => row.startsWith('A02') && row.includes('借展清单') && row.includes('分区盘点')), true)
+  assert.equal(quota.outsidePageHasNoButton, true)
+  assert.equal(quota.full, '8/8')
+  assert.match(quota.overflowNotice, /quota/i)
+  assert.match(quota.detailAfterOverflow, /A11/)
+  assert.equal(quota.finalRows.length, 8)
+  assert.equal(quota.finalRows.some(row => row.includes('A12')), false)
+  assert.equal(quota.handoffReady, false)
+  checked()
+
   const reviewed = await cdp.run(() => {
     document.querySelector('[data-tab=review]').click()
     const side = document.querySelector('.side')

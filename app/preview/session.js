@@ -5,10 +5,17 @@ import { validateFilter, filterCaption, selectRows, cellsFor, slicePage } from '
 const success = () => ({ ok: true })
 const denied = reason => ({ ok: false, reason })
 
+// Distinct accession numbers whose details one preview activation may open.
+// The same accession counts once even when opened from more than one view.
+export const INSPECTION_LIMIT = 8
+
 export class PreviewSession {
   constructor(model, collection) {
     this.model = model
     this.collection = collection
+    this.limit = INSPECTION_LIMIT
+    // Accession -> set of view ids where its details were actually opened.
+    this.opened = new Map()
     this.activate(model.start)
   }
 
@@ -106,6 +113,13 @@ export class PreviewSession {
     if (this.view.kind === 'ledger' && this.group === null) return denied('Open a group first.')
     const visible = this.visiblePage().items.some(item => item.id === id)
     if (!visible) return denied('Item is outside the current page.')
+    const seen = this.opened.has(id)
+    if (!seen && this.opened.size >= this.limit) {
+      return denied('Inspection quota is full: this preview has opened ' + this.limit +
+        ' distinct items. Re-enable the preview to start another review round.')
+    }
+    if (!seen) this.opened.set(id, new Set())
+    this.opened.get(id).add(this.view.id)
     this.selected = id
     return success()
   }
@@ -116,6 +130,19 @@ export class PreviewSession {
     const keys = this.policy.detailKeys()
     if (!row || !keys.length) return null
     return { id: row.accession, cells: cellsFor(row, keys, this.model) }
+  }
+
+  // Handoff for another reviewer: only accessions whose details were actually
+  // opened, each paired with the views used. Failed opens never reach here, and
+  // no field-level values are included.
+  handoff() {
+    return {
+      limit: this.limit,
+      opened: [...this.opened.entries()].map(([accession, views]) => ({
+        accession,
+        views: [...views].sort()
+      }))
+    }
   }
 
   snapshot() {
@@ -143,6 +170,12 @@ export class PreviewSession {
       filters: [...this.filters.values()].map(filter => ({
         key: filter.key, label: filterCaption(filter, this.model)
       })),
+      quota: {
+        limit: this.limit,
+        opened: this.opened.size,
+        remaining: Math.max(0, this.limit - this.opened.size)
+      },
+      handoff: this.handoff(),
       permissions: this.policy.summary()
     }
   }

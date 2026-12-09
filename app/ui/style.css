@@ -106,6 +106,8 @@ summary { cursor: pointer; color: #32593e; }
 .notice.problem { color: #8b3627; }
 .chips { margin-top: .6rem; }
 .transfer { margin-top: 1rem; }
+.handoff { margin-top: .8rem; }
+.handoff .hint { margin: .35rem 0 .6rem; }
 .form-block {
   padding: .65rem 0;
   border-top: 1px solid #e0e4d9;

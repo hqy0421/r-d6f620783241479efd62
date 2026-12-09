@@ -1,5 +1,6 @@
 import { action, element, facts, heading, makeTable, notice, rowOf, selectField, disclosure, describeAction } from './elements.js'
 import { filterPanel, sortPanel } from './filter.js'
+import { HandoffPanel } from './handoff.js'
 
 function renderGroups(snapshot, invoke) {
   const rows = snapshot.page.items.map(item => {
@@ -50,6 +51,7 @@ export class PreviewPanel {
   constructor(workspace, updated) {
     this.workspace = workspace
     this.updated = updated
+    this.handoff = new HandoffPanel(workspace)
     this.root = element('section', 'panel preview')
     this.root.id = 'preview'
     this.message = element('div')
@@ -94,6 +96,8 @@ export class PreviewPanel {
     root.append(snapshot.groups ? renderGroups(snapshot, this.invoke) : renderRecords(snapshot, this.invoke))
     root.append(pagination(snapshot.page, this.invoke))
     if (snapshot.detail) root.append(detailCard(snapshot.detail, this.invoke))
+    this.handoff.render(snapshot)
+    root.append(this.handoff.root)
     const access = snapshot.permissions.map(field => [
       field.label,
       field.operations.map(describeAction).join('、')
